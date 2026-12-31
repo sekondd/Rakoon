@@ -1,0 +1,30 @@
+name: Build IPA
+on: workflow_dispatch
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel, xcode-27]
+    runs-on: ${{ matrix.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: |
+          for z in *.zip; do if [ -f "$z" ]; then unzip -o "$z"; fi; done
+          P=$(find . -name "*.xcodeproj" -not -path "*/Pods/*" -not -path "*/__MACOSX/*" | head -1)
+          cd "$(dirname "$P")"
+          S=$(basename "$P" .xcodeproj)
+          xcodebuild -project "$S.xcodeproj" -scheme "$S" -configuration Release -sdk iphoneos -derivedDataPath "$GITHUB_WORKSPACE/out" CODE_SIGNING_ALLOWED=NO build
+          cd "$GITHUB_WORKSPACE"
+          mkdir Payload
+          cp -R out/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r unsigned.ipa Payload
+          codesign --force --deep -s - Payload/*.app
+          zip -r signed.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: App-${{ matrix.mac }}
+          path: "*signed.ipa"
